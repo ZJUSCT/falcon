@@ -765,7 +765,7 @@ MirrorZ 字段与 Falcon 字段的映射：
     {
       "cname": "spec.info.cname（未设置时使用 metadata.name）",
       "desc": "spec.info.description", // 普通字符串，为空则省略
-      "url": "site.url + \"/\" + metadata.name", // 同样受 Host 回显影响
+      "url": "\"/\" + metadata.name", // 站点相对路径，由消费方拼到 site.url 上
       "status": "", // 见下表
       "upstream": "spec.info.upstream",
       "size": "status.sizeBytes" // 字节转可读格式（1024 进制，两位小数）；未知则省略
@@ -774,7 +774,7 @@ MirrorZ 字段与 Falcon 字段的映射：
       // 子集 alias 的条目（三种 Mirror 模式均支持）：
       "cname": "subset.cname（未设置时取 alias path 去首 /）",
       "desc": "subset.description", // 为空则省略
-      "url": "site.url + alias path（如 .../debian-nonfree）",
+      "url": "alias path（如 /debian-nonfree，同样是站点相对路径）",
       "status": "与父条目逐字相同",
       "upstream": "subset.upstream" // 为空则省略，不回退父条目
       // 无 size：父条目的 sizeBytes 是整树用量，对子集不成立
@@ -796,7 +796,8 @@ MirrorZ 字段与 Falcon 字段的映射：
 
 其他：
 
-- CR 条目 url 恒为 CR 名。普通 alias 不出现在 mirrorz 输出中；子集 alias 以自己的 cname/path 出现为独立条目（见上）。子集条目的收录与消失完全跟随父条目。
+- CR 条目 url 恒为站点相对路径 `/<CR 名>`，子集条目为 alias 的 path；消费方将其拼到 `site.url` 上。不要输出绝对 URL：`mirrorz-302` 会把带 scheme 的绝对 URL 当作固定地址原样使用，忽略请求方协议，导致 HTTP 请求也被重定向到 HTTPS。
+- 普通 alias 不出现在 mirrorz 输出中；子集 alias 以自己的 cname/path 出现为独立条目（见上）。子集条目的收录与消失完全跟随父条目。
 
 ### zfs-agent
 

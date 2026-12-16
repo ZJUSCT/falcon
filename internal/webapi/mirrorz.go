@@ -226,6 +226,7 @@ func (s *Server) reflectedHost(requestHost string) (string, bool) {
 
 // siteURLForRequest picks the site base URL for the request: the reflected
 // request host on a publish-hostname hit, the configured site URL otherwise.
+// Mirror entries use paths relative to this URL.
 func (s *Server) siteURLForRequest(requestHost string) string {
 	if host, ok := s.reflectedHost(requestHost); ok {
 		// Preserve the scheme of the configured site URL; the host comes from
@@ -239,23 +240,19 @@ func (s *Server) siteURLForRequest(requestHost string) string {
 	return strings.TrimRight(s.Site.URL, "/")
 }
 
-// entryURL builds a mirror entry URL: base URL + the CR name. The public path
-// of every mirror is its CR name, so the URL is always <base>/<name> without
-// a trailing slash (as the MirrorZ spec wants).
-func entryURL(baseURL, name string) string {
-	return strings.TrimRight(baseURL, "/") + "/" + name
-}
-
-// subsetEntryURL builds a subset alias entry URL. The alias path already
-// carries its leading slash, so it replaces the name join of entryURL.
-func subsetEntryURL(baseURL, path string) string {
-	return strings.TrimRight(baseURL, "/") + path
+// entryPath builds a mirror entry URL as the site-relative path the MirrorZ
+// spec requires for mirrors on the same site: starting with "/" and resolved
+// against site.url by consumers. Emitting an absolute URL here would make
+// redirectors (mirrorz-302) treat the scheme as fixed and ignore the scheme of
+// the incoming request, sending http requests to https.
+func entryPath(name string) string {
+	return "/" + name
 }
 
 // subsetEntries projects the parent's status onto each subset's catalog
 // identity. A subset shares its parent's publication or proxy backend; it
 // has no separately measured size.
-func subsetEntries(baseURL, status string, aliases []mirrorv1alpha1.MirrorAlias) []mirrorzMirror {
+func subsetEntries(status string, aliases []mirrorv1alpha1.MirrorAlias) []mirrorzMirror {
 	var entries []mirrorzMirror
 	for _, alias := range aliases {
 		if alias.Subset == nil {
@@ -263,7 +260,7 @@ func subsetEntries(baseURL, status string, aliases []mirrorv1alpha1.MirrorAlias)
 		}
 		entries = append(entries, mirrorzMirror{
 			CName:    alias.CatalogName(),
-			URL:      subsetEntryURL(baseURL, alias.Path),
+			URL:      alias.Path,
 			Status:   status,
 			Desc:     alias.Subset.Description,
 			Upstream: alias.Subset.Upstream,
@@ -306,8 +303,9 @@ func (s *Server) handleMirrorZ(w http.ResponseWriter, r *http.Request) {
 
 // buildMirrorZ assembles the catalog. requestHost is the raw Host header of
 // the HTTP request (may be empty in tests): when it matches one of the
-// publish hostnames, the site section and every entry URL are reflected with
-// that host, otherwise the configured site URL is used.
+// publish hostnames, the site section reflects that host, otherwise the
+// configured site URL is used. Mirror entry URLs are always site-relative
+// paths resolved against site.url.
 func (s *Server) buildMirrorZ(ctx context.Context, requestHost string) (*mirrorzDocument, error) {
 	var mirrors mirrorv1alpha1.MirrorList
 	if err := s.Client.List(ctx, &mirrors); err != nil {
@@ -341,13 +339,13 @@ func (s *Server) buildMirrorZ(ctx context.Context, requestHost string) (*mirrorz
 		}
 		entries = append(entries, mirrorzMirror{
 			CName:    mirrorzCName(m.Spec.Info.CName, m.Name),
-			URL:      entryURL(baseURL, m.Name),
+			URL:      entryPath(m.Name),
 			Status:   status,
 			Desc:     m.Spec.Info.Description,
 			Upstream: m.Spec.Info.Upstream,
 			Size:     mirrorzSize(m.Status.SizeBytes),
 		})
-		entries = append(entries, subsetEntries(baseURL, status, m.Spec.Publish.Aliases)...)
+		entries = append(entries, subsetEntries(status, m.Spec.Publish.Aliases)...)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].CName < entries[j].CName })
 

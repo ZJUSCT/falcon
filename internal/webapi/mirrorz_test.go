@@ -279,8 +279,9 @@ func TestBuildMirrorZDocument(t *testing.T) {
 	if doc.Mirrors[0].Size != "" {
 		t.Errorf("arch size = %q, want omitted", doc.Mirrors[0].Size)
 	}
-	// Entry URL = <site url>/<CR name> — no trailing slash, no per-CR url field.
-	if doc.Mirrors[0].URL != "https://mirrors.zjusct.io/arch" {
+	// Entry URL is a site-relative path (MirrorZ spec: resolved against
+	// site.url) — no trailing slash, no absolute scheme/host.
+	if doc.Mirrors[0].URL != "/arch" {
 		t.Errorf("arch url = %q", doc.Mirrors[0].URL)
 	}
 	if doc.Mirrors[1].CName != "debian" || doc.Mirrors[1].Status != "S1788300000N1788000000" {
@@ -291,7 +292,7 @@ func TestBuildMirrorZDocument(t *testing.T) {
 	if doc.Mirrors[1].Size != "596.18G" {
 		t.Errorf("debian size = %q, want \"596.18G\"", doc.Mirrors[1].Size)
 	}
-	if doc.Mirrors[1].URL != "https://mirrors.zjusct.io/debian" {
+	if doc.Mirrors[1].URL != "/debian" {
 		t.Errorf("debian url = %q", doc.Mirrors[1].URL)
 	}
 	if doc.Mirrors[1].Desc != "Debian 发行版软件包镜像" {
@@ -303,7 +304,7 @@ func TestBuildMirrorZDocument(t *testing.T) {
 	if doc.Mirrors[2].CName != "pypi-proxy" || doc.Mirrors[2].Status != "RN1788000000" {
 		t.Errorf("pypi-proxy entry wrong: %+v", doc.Mirrors[2])
 	}
-	if doc.Mirrors[2].URL != "https://mirrors.zjusct.io/pypi-proxy" {
+	if doc.Mirrors[2].URL != "/pypi-proxy" {
 		t.Errorf("pypi-proxy url = %q", doc.Mirrors[2].URL)
 	}
 
@@ -327,8 +328,8 @@ func TestBuildMirrorZDocument(t *testing.T) {
 }
 
 // TestHostReflectionHit: a request Host on the publish whitelist (port
-// stripped, case-insensitive) is reflected into the site section and every
-// entry URL.
+// stripped, case-insensitive) is reflected into the site section, while
+// entry URLs stay site-relative paths so consumers resolve them against it.
 func TestHostReflectionHit(t *testing.T) {
 	s := mirrorzTestServer(t, []string{"mirrors.zjusct.io", "mirror.zju.edu.cn"})
 
@@ -340,7 +341,7 @@ func TestHostReflectionHit(t *testing.T) {
 		t.Errorf("site.url = %q, want reflected host", doc.Site.URL)
 	}
 	for _, entry := range doc.Mirrors {
-		want := "https://mirror.zju.edu.cn/" + entry.CName
+		want := "/" + entry.CName
 		if entry.URL != want {
 			t.Errorf("entry %s url = %q, want %q", entry.CName, entry.URL, want)
 		}
@@ -361,7 +362,7 @@ func TestHostReflectionMiss(t *testing.T) {
 			t.Errorf("host %q: site.url = %q, want configured site url", requestHost, doc.Site.URL)
 		}
 		for _, entry := range doc.Mirrors {
-			want := "https://mirrors.zjusct.io/" + entry.CName
+			want := "/" + entry.CName
 			if entry.URL != want {
 				t.Errorf("host %q: entry %s url = %q, want %q", requestHost, entry.CName, entry.URL, want)
 			}
@@ -429,7 +430,7 @@ func TestHandleMirrorZ(t *testing.T) {
 		t.Fatalf("mirrors wrong: %v", doc["mirrors"])
 	}
 	entry := mirrors[0].(map[string]any)
-	if entry["cname"] != "debian" || entry["status"] != "S1788300000N1788000000" || entry["url"] != "https://mirrors.zjusct.io/debian" {
+	if entry["cname"] != "debian" || entry["status"] != "S1788300000N1788000000" || entry["url"] != "/debian" {
 		t.Errorf("mirror entry wrong: %v", entry)
 	}
 	// sizeBytes is unknown (zero): the size field is omitted.
@@ -467,8 +468,8 @@ func TestHandleMirrorZReflectsRequestHost(t *testing.T) {
 		t.Errorf("site.url = %v, want reflected host", site["url"])
 	}
 	entry := doc["mirrors"].([]any)[0].(map[string]any)
-	if entry["url"] != "https://mirrors.zjusct.io/debian" {
-		t.Errorf("entry url = %v, want reflected host", entry["url"])
+	if entry["url"] != "/debian" {
+		t.Errorf("entry url = %v, want site-relative path", entry["url"])
 	}
 }
 
@@ -507,7 +508,7 @@ func TestMirrorZCanonicalNamesKeepCRPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Mirrors) != 2 || doc.Mirrors[0].CName != "AOSP" || doc.Mirrors[0].URL != "https://example.org/aosp" || doc.Mirrors[1].CName != "AUR" || doc.Mirrors[1].URL != "https://example.org/aur" {
+	if len(doc.Mirrors) != 2 || doc.Mirrors[0].CName != "AOSP" || doc.Mirrors[0].URL != "/aosp" || doc.Mirrors[1].CName != "AUR" || doc.Mirrors[1].URL != "/aur" {
 		t.Fatalf("canonical names must not change paths: %+v", doc.Mirrors)
 	}
 }
@@ -713,7 +714,7 @@ func TestMirrorZSubsetAliases(t *testing.T) {
 		byCName[entry.CName] = entry
 	}
 	parent := byCName["debian-cdimage"]
-	if parent.URL != "https://mirrors.zjusct.io/debian-cdimage" || parent.Size != "596.18G" || parent.Desc != "Debian cd images" {
+	if parent.URL != "/debian-cdimage" || parent.Size != "596.18G" || parent.Desc != "Debian cd images" {
 		t.Fatalf("parent entry wrong: %+v", parent)
 	}
 	if doc.Mirrors[0].CName != "debian-cdimage" || doc.Mirrors[1].CName != "debian-installer" || doc.Mirrors[2].CName != "debian-nonfree" {
@@ -721,7 +722,7 @@ func TestMirrorZSubsetAliases(t *testing.T) {
 	}
 	// Default cname: /debian-nonfree -> debian-nonfree; explicit cname wins otherwise.
 	nonfree := byCName["debian-nonfree"]
-	if nonfree.URL != "https://mirrors.zjusct.io/debian-nonfree" {
+	if nonfree.URL != "/debian-nonfree" {
 		t.Fatalf("subset entry URL must come from the alias path: %+v", nonfree)
 	}
 	if nonfree.Desc != "firmware-inclusive install media" || nonfree.Upstream != "rsync://cdimage.debian.org/cdimage/unofficial/non-free/" {
@@ -789,7 +790,7 @@ func TestMirrorZProxySubsetAliases(t *testing.T) {
 					t.Fatalf("want parent and subset, without plain alias: %+v", doc.Mirrors)
 				}
 				parent, subset := doc.Mirrors[0], doc.Mirrors[1]
-				if subset.CName != "debian-nonfree" || subset.URL != "https://example.org/debian-nonfree" || subset.Desc != "install media" || subset.Upstream != "" || subset.Size != "" {
+				if subset.CName != "debian-nonfree" || subset.URL != "/debian-nonfree" || subset.Desc != "install media" || subset.Upstream != "" || subset.Size != "" {
 					t.Fatalf("incorrect subset metadata: %+v", subset)
 				}
 				if subset.Status != parent.Status || !strings.HasPrefix(subset.Status, prefix) {
